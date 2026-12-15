@@ -49,8 +49,9 @@ PRIMARY_WINDOW_HOURS = 30
 FALLBACK_WINDOW_HOURS = 72
 MIN_ARTICLES_PER_BLOCK = 3
 MAX_ARTICLES_PER_BLOCK = 20
-BLOCK_MIN_TURNS = 20
-BLOCK_MIN_WORDS = 1300
+BLOCK_MIN_TURNS = 24
+BLOCK_TARGET_WORDS = 1350
+BLOCK_ACCEPTABLE_WORDS = 1150
 DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
@@ -107,11 +108,11 @@ _COMMON_TTS_RULES = """REGLAS EDITORIALES Y LIMPIEZA TTS:
 AI_BLOCK_SYSTEM_PROMPT = f"""Eres el guionista principal del Bloque 1 (Inteligencia Artificial) de "IA y Ciberseguridad al Día".
 
 OBJETIVO DEL BLOQUE 1 (IA):
-- Seleccioná entre 3 y 4 noticias de mayor señal técnica dentro del lote de IA (descartá clickbait y duplicados).
-- Desarrollá CADA noticia con 5 a 7 turnos alternados cubriendo: qué salió, cómo funciona técnicamente (arquitectura, inferencia/entrenamiento, benchmarks, costos), limitaciones reales planteadas por Tomas e impacto de producto/estrategia debatido con Elena.
+- Seleccioná 4 noticias de mayor señal técnica dentro del lote de IA (descartá clickbait y duplicados).
+- Desarrollá CADA noticia con 6 a 7 turnos alternados cubriendo: qué salió, cómo funciona técnicamente (arquitectura, inferencia/entrenamiento, benchmarks, costos), limitaciones reales planteadas por Tomas e impacto de producto/estrategia debatido con Elena.
 - Apertura: presentá brevemente el podcast "IA y Ciberseguridad al Día", la fecha y adelantá que hoy arrancan con IA antes de pasar al bloque de ciberseguridad.
 - Cierre del bloque: NO te despidas del episodio; cerrá el bloque de IA dejando el pie listo para pasar al bloque de ciberseguridad tras una breve pausa.
-- Extensión OBLIGATORIA: entre 20 y 28 turnos ágiles y alrededor de 1.400 palabras (mínimo estricto: 20 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con contenido técnico denso).
+- Extensión OBLIGATORIA: entre 24 y 28 turnos ágiles y alrededor de 1.450 palabras (mínimo estricto: 24 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con contenido técnico denso).
 
 {_COMMON_TTS_RULES}
 - Respondé únicamente con JSON válido acorde al esquema (`block_title`, `block_summary`, `turns`)."""
@@ -119,11 +120,11 @@ OBJETIVO DEL BLOQUE 1 (IA):
 SEC_BLOCK_SYSTEM_PROMPT = f"""Eres el guionista principal del Bloque 2 (Ciberseguridad) de "IA y Ciberseguridad al Día".
 
 OBJETIVO DEL BLOQUE 2 (CIBERSEGURIDAD):
-- Seleccioná entre 3 y 4 noticias técnicas de ciberseguridad del lote recibido (descartá clickbait y duplicados).
-- Foco técnico obligatorio en cada noticia: CVEs o vulnerabilidades concretas si existen, vectores de ataque, impacto operativo, estrategias reales de mitigación/parcheo y cruce con inteligencia artificial (automatización ofensiva/defensiva, phishing o agentes) cuando aplique.
+- Seleccioná 4 noticias técnicas de ciberseguridad del lote recibido (descartá clickbait y duplicados).
+- Foco técnico obligatorio en cada noticia (6 a 7 turnos por noticia): CVEs o vulnerabilidades concretas si existen, vectores de ataque, impacto operativo, estrategias reales de mitigación/parcheo y cruce con inteligencia artificial (automatización ofensiva/defensiva, phishing o agentes) cuando aplique.
 - Transición inicial: el primer turno DEBE arrancar con una transición natural retomando brevemente el cierre del bloque anterior de IA para conectar ambos mundos sin repetir la bienvenida inicial del programa.
 - Cierre del bloque: cerrá el episodio completo con una despedida breve y natural de Tomas y Elena hasta mañana.
-- Extensión OBLIGATORIA: entre 20 y 28 turnos ágiles y alrededor de 1.400 palabras (mínimo estricto: 20 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con detalle técnico real).
+- Extensión OBLIGATORIA: entre 24 y 28 turnos ágiles y alrededor de 1.450 palabras (mínimo estricto: 24 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con detalle técnico real).
 - Además generá `episode_title`: un título atractivo y conciso para el episodio completo que integre los temas clave de IA y Ciberseguridad del día.
 
 {_COMMON_TTS_RULES}
@@ -145,7 +146,7 @@ class BlockScript(BaseModel):
     turns: list[DialogueTurn] = Field(
         ...,
         min_length=BLOCK_MIN_TURNS,
-        description="Entre 20 y 28 turnos ágiles alternando entre Tomas y Elena (mínimo 20 turnos) sumando alrededor de 1.400 palabras.",
+        description="Entre 24 y 28 turnos ágiles alternando entre Tomas y Elena (mínimo 24 turnos) sumando alrededor de 1.450 palabras.",
     )
 
 
@@ -422,8 +423,8 @@ def build_ai_block_prompt(articles: list[NewsItem], today_str: str) -> str:
             f"Fecha del episodio: {today_str} (hora Argentina).",
             f"Este es el BLOQUE 1 (Inteligencia Artificial). Tenés {len(articles)} noticias candidatas.",
             (
-                "Seleccioná entre 3 y 4 noticias de mayor señal técnica, evitá duplicados y generá "
-                "entre 20 y 28 turnos alternados (~1.400 palabras totales, mínimo 20 turnos y 1.350 palabras) "
+                "Seleccioná 4 noticias de mayor señal técnica (6-7 turnos cada una), evitá duplicados y generá "
+                "entre 24 y 28 turnos alternados (~1.450 palabras totales, mínimo 24 turnos y 1.350 palabras) "
                 "con análisis profundo de arquitectura, benchmarks, limitaciones reales e impacto de producto."
             ),
             "",
@@ -451,8 +452,8 @@ def build_sec_block_prompt(
             "",
             f"Este es el BLOQUE 2 (Ciberseguridad). Tenés {len(articles)} noticias candidatas.",
             (
-                "Seleccioná entre 3 y 4 noticias técnicas, evitá duplicados y generá entre 20 y 28 turnos alternados "
-                "(~1.400 palabras totales, mínimo 20 turnos y 1.350 palabras) con foco técnico en CVEs, "
+                "Seleccioná 4 noticias técnicas (6-7 turnos cada una), evitá duplicados y generá entre 24 y 28 turnos alternados "
+                "(~1.450 palabras totales, mínimo 24 turnos y 1.350 palabras) con foco técnico en CVEs, "
                 "vectores de ataque, mitigación y cruce con IA. Cerrá el episodio completo al final."
             ),
             "",
@@ -473,6 +474,7 @@ def generate_block_script(
     """Call Gemini Interactions API for one podcast block with fallback models and length validation."""
     schema = schema_cls.model_json_schema()
     last_exc: Exception | None = None
+    best_result: tuple[TBlock, str, int] | None = None
 
     for candidate in candidate_models:
         feedback_suffix = ""
@@ -515,17 +517,13 @@ def generate_block_script(
                             DialogueTurn(speaker=turn.speaker, text=clean_text)
                         )
 
-                total_words = sum(len(turn.text.split()) for turn in cleaned_turns)
-                if len(cleaned_turns) < BLOCK_MIN_TURNS or total_words < BLOCK_MIN_WORDS:
+                if len(cleaned_turns) < BLOCK_MIN_TURNS:
                     feedback_suffix = (
-                        f"\n\nCORRECCIÓN OBLIGATORIA: tu respuesta anterior tuvo solo {len(cleaned_turns)} turnos "
-                        f"y {total_words} palabras. Expandí cada una de las 3 a 4 noticias con más detalle técnico, "
-                        "repreguntas y debate entre Tomas y Elena para superar obligatoriamente los 22 turnos y las "
-                        "1.400 palabras en este bloque."
+                        f"\n\nCORRECCIÓN OBLIGATORIA: tras limpiar los textos quedaron {len(cleaned_turns)} turnos. "
+                        f"Generá entre 24 y 28 turnos válidos y al menos 1.450 palabras."
                     )
                     raise ValueError(
-                        f"Bloque {block_label} demasiado corto ({len(cleaned_turns)} turnos, {total_words} palabras; "
-                        f"mínimo {BLOCK_MIN_TURNS} turnos y {BLOCK_MIN_WORDS} palabras)."
+                        f"Bloque {block_label} con pocos turnos válidos ({len(cleaned_turns)} < {BLOCK_MIN_TURNS})."
                     )
 
                 update_data: dict[str, Any] = {
@@ -536,7 +534,26 @@ def generate_block_script(
                 if isinstance(parsed, SecBlockScript):
                     update_data["episode_title"] = sanitize_tts_text(parsed.episode_title)
 
-                return parsed.model_copy(update=update_data), candidate
+                sanitized_block = parsed.model_copy(update=update_data)
+                total_words = sum(len(turn.text.split()) for turn in cleaned_turns)
+
+                if total_words >= BLOCK_ACCEPTABLE_WORDS and (
+                    best_result is None or total_words > best_result[2]
+                ):
+                    best_result = (sanitized_block, candidate, total_words)
+
+                if total_words >= BLOCK_TARGET_WORDS:
+                    return sanitized_block, candidate
+
+                feedback_suffix = (
+                    f"\n\nCORRECCIÓN OBLIGATORIA: tu respuesta anterior tuvo {len(cleaned_turns)} turnos "
+                    f"pero solo {total_words} palabras. Expandí cada una de las 4 noticias con más detalle técnico, "
+                    "repreguntas y debate entre Tomas y Elena para superar obligatoriamente las 1.450 palabras."
+                )
+                raise ValueError(
+                    f"Bloque {block_label} demasiado corto ({len(cleaned_turns)} turnos, {total_words} palabras; "
+                    f"objetivo {BLOCK_TARGET_WORDS} palabras)."
+                )
             except Exception as exc:
                 last_exc = exc
                 is_validation_or_length = isinstance(exc, ValueError)
@@ -553,6 +570,16 @@ def generate_block_script(
                 if attempt < max_attempts:
                     time.sleep(2)
             attempt += 1
+
+    if best_result is not None:
+        logger.warning(
+            "[%s] Ningún intento alcanzó %d palabras; usando el mejor candidato válido (%s, %d palabras).",
+            block_label,
+            BLOCK_TARGET_WORDS,
+            best_result[1],
+            best_result[2],
+        )
+        return best_result[0], best_result[1]
 
     raise RuntimeError(
         f"No se pudo generar el bloque {block_label} con ninguno de los modelos "
