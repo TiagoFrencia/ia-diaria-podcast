@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import edge_tts
 import feedparser
@@ -47,20 +47,20 @@ MAX_EPISODES = 14
 MAX_SEEN_URLS = 400
 PRIMARY_WINDOW_HOURS = 30
 FALLBACK_WINDOW_HOURS = 72
-MIN_ARTICLES_THRESHOLD = 4
-MAX_ARTICLES_FOR_PROMPT = 30
-MIN_TURNS = 28
-MIN_WORDS = 1300
+MIN_ARTICLES_PER_BLOCK = 3
+MAX_ARTICLES_PER_BLOCK = 20
+BLOCK_MIN_TURNS = 20
+BLOCK_MIN_WORDS = 1300
 DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
 )
 
-PODCAST_TITLE = "IA Diaria"
+PODCAST_TITLE = "IA y Ciberseguridad al Día"
 PODCAST_AUTHOR = "Tomás y Elena"
 PODCAST_DESCRIPTION = (
-    "Podcast diario técnico de inteligencia artificial en español: arquitectura, "
-    "benchmarks, producto y limitaciones reales de la industria."
+    "Podcast diario técnico de inteligencia artificial y ciberseguridad en español: "
+    "arquitectura, benchmarks, CVEs, vectores de ataque, mitigación e impacto práctico."
 )
 PODCAST_LANGUAGE = "es"
 
@@ -70,7 +70,7 @@ VOICE_MAP: dict[str, str] = {
 }
 VOICE_RATE = "+6%"
 
-RSS_FEEDS: list[tuple[str, str]] = [
+AI_FEEDS: list[tuple[str, str]] = [
     (
         "Hacker News AI",
         "https://hnrss.org/newest?q=AI+OR+LLM+OR+Claude+OR+Gemini+OR+OpenAI+OR+Qwen&points=80",
@@ -85,34 +85,49 @@ RSS_FEEDS: list[tuple[str, str]] = [
     ),
 ]
 
-SYSTEM_PROMPT = """Eres el guionista principal de "IA Diaria", un podcast técnico diario sobre inteligencia artificial en español.
+SEC_FEEDS: list[tuple[str, str]] = [
+    ("The Hacker News", "https://feeds.feedburner.com/TheHackersNews"),
+    ("BleepingComputer", "https://www.bleepingcomputer.com/feed/"),
+    ("Krebs on Security", "https://krebsonsecurity.com/feed/"),
+    ("Una al Día - Hispasec", "https://unaaldia.hispasec.com/feed"),
+]
 
-REGLAS EDITORIALES Y DE FORMATO:
-1. Idioma y tono: Español natural (rioplatense suave o neutro técnico cercano), conversacional, ágil y preciso, sin sonar robótico ni acartonado.
-2. Conductores (alternar dinámicamente):
-   - "Tomas": ingeniero escéptico. Se enfoca en arquitectura, benchmarks, costos de inferencia, reproducibilidad, latencia y limitaciones reales.
-   - "Elena": visión de producto, estrategia, adopción empresarial, implicancias prácticas y ecosistema.
-3. Selección y desarrollo profundo de noticias:
-   - Elegí entre 4 y 6 noticias de mayor señal técnica real dentro del lote recibido.
-   - Descartá clickbait, anuncios vacíos o noticias duplicadas (agrupá distintos ángulos de un mismo tema en una sola discusión).
-   - Para CADA noticia seleccionada desarrollá un bloque profundo de 6 a 8 turnos alternados cubriendo sin saltear pasos:
-     a) Qué salió exactamente y el contexto del anuncio.
-     b) Cómo funciona técnicamente (arquitectura, entrenamiento o inferencia, benchmarks, trade-offs y costos).
-     c) Limitaciones reales, riesgos y escepticismo técnico planteados por Tomas.
-     d) Impacto práctico, estrategia de producto, ecosistema y debate entre Tomas y Elena.
-4. Extensión y ritmo OBLIGATORIOS:
-   - Duración objetivo: 10 a 12 minutos al ritmo hablado (+6%).
-   - MÍNIMO ESTRICTO: al menos 28 turnos (objetivo 32 a 42 turnos ágiles) y más de 1.400 palabras totales (objetivo 1.400 a 1.800 palabras, aproximadamente 45 a 65 palabras por turno).
-   - No entregues resúmenes breves ni guiones cortos: cada turno debe aportar análisis concreto, ejemplos y repreguntas reales.
-   - Incluí una apertura breve presentando la fecha/tema del día y un cierre corto.
-5. LIMPIEZA ESTRICTA PARA TTS (Text-to-Speech):
-   - PROHIBIDO usar markdown (nada de **, *, _, #, `, listas con guiones).
-   - PROHIBIDO usar emojis.
-   - PROHIBIDO incluir URLs o leer enlaces en voz alta.
-   - PROHIBIDO incluir acotaciones escénicas o sonidos entre corchetes o paréntesis como [ríe], [pausa], (suspiro) o nombres de hablantes dentro del texto.
-   - Escribí números, porcentajes, versiones y siglas de forma natural para ser leída en voz alta (por ejemplo, "dos coma cinco" o "ochenta por ciento" si ayuda a la fluidez, o siglas claras como "API", "LLM", "GPU").
-6. Salida estructurada:
-   - Respondé únicamente con JSON válido acorde al esquema solicitado (`episode_title`, `summary`, `turns` con `speaker` y `text`)."""
+_COMMON_TTS_RULES = """REGLAS EDITORIALES Y LIMPIEZA TTS:
+- Idioma y tono: Español natural (rioplatense suave o neutro técnico cercano), conversacional, ágil y preciso, sin sonar robótico.
+- Conductores (alternar dinámicamente):
+  - "Tomas": ingeniero escéptico. Foco en arquitectura, benchmarks, CVEs, vectores de ataque, latencia, costos y limitaciones reales.
+  - "Elena": producto, estrategia, adopción empresarial, mitigación operativa, impacto práctico y ecosistema.
+- LIMPIEZA ESTRICTA PARA TTS (Text-to-Speech):
+  - PROHIBIDO usar markdown (nada de **, *, _, #, `, listas con guiones).
+  - PROHIBIDO usar emojis.
+  - PROHIBIDO incluir URLs o leer enlaces en voz alta.
+  - PROHIBIDO incluir acotaciones escénicas o sonidos entre corchetes o paréntesis como [ríe], [pausa], (suspiro) o nombres de hablantes dentro del texto.
+  - Escribí números, porcentajes, versiones, CVEs y siglas de forma natural para ser leída en voz alta."""
+
+AI_BLOCK_SYSTEM_PROMPT = f"""Eres el guionista principal del Bloque 1 (Inteligencia Artificial) de "IA y Ciberseguridad al Día".
+
+OBJETIVO DEL BLOQUE 1 (IA):
+- Seleccioná entre 3 y 4 noticias de mayor señal técnica dentro del lote de IA (descartá clickbait y duplicados).
+- Desarrollá CADA noticia con 5 a 7 turnos alternados cubriendo: qué salió, cómo funciona técnicamente (arquitectura, inferencia/entrenamiento, benchmarks, costos), limitaciones reales planteadas por Tomas e impacto de producto/estrategia debatido con Elena.
+- Apertura: presentá brevemente el podcast "IA y Ciberseguridad al Día", la fecha y adelantá que hoy arrancan con IA antes de pasar al bloque de ciberseguridad.
+- Cierre del bloque: NO te despidas del episodio; cerrá el bloque de IA dejando el pie listo para pasar al bloque de ciberseguridad tras una breve pausa.
+- Extensión OBLIGATORIA: entre 20 y 28 turnos ágiles y alrededor de 1.400 palabras (mínimo estricto: 20 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con contenido técnico denso).
+
+{_COMMON_TTS_RULES}
+- Respondé únicamente con JSON válido acorde al esquema (`block_title`, `block_summary`, `turns`)."""
+
+SEC_BLOCK_SYSTEM_PROMPT = f"""Eres el guionista principal del Bloque 2 (Ciberseguridad) de "IA y Ciberseguridad al Día".
+
+OBJETIVO DEL BLOQUE 2 (CIBERSEGURIDAD):
+- Seleccioná entre 3 y 4 noticias técnicas de ciberseguridad del lote recibido (descartá clickbait y duplicados).
+- Foco técnico obligatorio en cada noticia: CVEs o vulnerabilidades concretas si existen, vectores de ataque, impacto operativo, estrategias reales de mitigación/parcheo y cruce con inteligencia artificial (automatización ofensiva/defensiva, phishing o agentes) cuando aplique.
+- Transición inicial: el primer turno DEBE arrancar con una transición natural retomando brevemente el cierre del bloque anterior de IA para conectar ambos mundos sin repetir la bienvenida inicial del programa.
+- Cierre del bloque: cerrá el episodio completo con una despedida breve y natural de Tomas y Elena hasta mañana.
+- Extensión OBLIGATORIA: entre 20 y 28 turnos ágiles y alrededor de 1.400 palabras (mínimo estricto: 20 turnos y 1.350 palabras; apuntá a 55-75 palabras por turno con detalle técnico real).
+- Además generá `episode_title`: un título atractivo y conciso para el episodio completo que integre los temas clave de IA y Ciberseguridad del día.
+
+{_COMMON_TTS_RULES}
+- Respondé únicamente con JSON válido acorde al esquema (`episode_title`, `block_title`, `block_summary`, `turns`)."""
 
 
 class DialogueTurn(BaseModel):
@@ -120,18 +135,36 @@ class DialogueTurn(BaseModel):
     text: str = Field(
         ...,
         min_length=1,
-        description="Intervención conversacional limpia para TTS (sin markdown, emojis, URLs ni acotaciones). Apuntar a 45-70 palabras por turno con detalle técnico real.",
+        description="Intervención conversacional limpia para TTS (sin markdown, emojis, URLs ni acotaciones). Apuntar a 55-80 palabras por turno con detalle técnico real.",
+    )
+
+
+class BlockScript(BaseModel):
+    block_title: str = Field(..., min_length=5, max_length=120)
+    block_summary: str = Field(..., min_length=20, max_length=280)
+    turns: list[DialogueTurn] = Field(
+        ...,
+        min_length=BLOCK_MIN_TURNS,
+        description="Entre 20 y 28 turnos ágiles alternando entre Tomas y Elena (mínimo 20 turnos) sumando alrededor de 1.400 palabras.",
+    )
+
+
+class SecBlockScript(BlockScript):
+    episode_title: str = Field(
+        ...,
+        min_length=5,
+        max_length=140,
+        description="Título integrado del episodio completo cubriendo el bloque de IA y el de Ciberseguridad.",
     )
 
 
 class PodcastScript(BaseModel):
     episode_title: str = Field(..., min_length=5, max_length=140)
-    summary: str = Field(..., min_length=20, max_length=600)
-    turns: list[DialogueTurn] = Field(
-        ...,
-        min_length=MIN_TURNS,
-        description="Entre 30 y 45 turnos ágiles alternando entre Tomas y Elena (mínimo 28 turnos) sumando entre 1.400 y 1.800 palabras totales.",
-    )
+    summary: str = Field(..., min_length=20, max_length=700)
+    turns: list[DialogueTurn] = Field(..., min_length=BLOCK_MIN_TURNS * 2)
+
+
+TBlock = TypeVar("TBlock", bound=BlockScript)
 
 
 @dataclass(frozen=True)
@@ -282,21 +315,25 @@ def select_diverse_articles(items: list[NewsItem], limit: int) -> list[NewsItem]
     return sorted(selected, key=lambda item: item.published_at, reverse=True)
 
 
-def fetch_news(seen_urls: set[str], force: bool = False) -> list[NewsItem]:
-    """Download news from configured RSS feeds, filter by recency, and deduplicate."""
+def fetch_news(
+    feeds: list[tuple[str, str]],
+    category_label: str,
+    seen_urls: set[str],
+    force: bool = False,
+) -> list[NewsItem]:
+    """Download news from a feed group, filter by recency, and deduplicate."""
     all_items: list[NewsItem] = []
-    for source_name, feed_url in RSS_FEEDS:
+    for source_name, feed_url in feeds:
         try:
             feed_items = fetch_single_feed(source_name, feed_url)
-            logger.info("Feed '%s': %d entradas leídas.", source_name, len(feed_items))
+            logger.info("[%s] Feed '%s': %d entradas leídas.", category_label, source_name, len(feed_items))
             all_items.extend(feed_items)
         except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            logger.warning("No se pudo leer el feed '%s': %s", source_name, exc)
+            logger.warning("[%s] No se pudo leer el feed '%s': %s", category_label, source_name, exc)
 
     if not all_items:
-        raise RuntimeError("Todos los feeds RSS fallaron o no devolvieron entradas.")
+        raise RuntimeError(f"Todos los feeds de {category_label} fallaron o no devolvieron entradas.")
 
-    # Deduplicate within the downloaded batch
     dedup_batch: dict[str, NewsItem] = {}
     for item in sorted(all_items, key=lambda x: x.published_at, reverse=True):
         dedup_batch.setdefault(item.normalized_url, item)
@@ -309,8 +346,8 @@ def fetch_news(seen_urls: set[str], force: bool = False) -> list[NewsItem]:
         item for item in recent_primary if item.normalized_url not in seen_urls
     ]
 
-    if len(unseen_primary) >= MIN_ARTICLES_THRESHOLD:
-        return select_diverse_articles(unseen_primary, MAX_ARTICLES_FOR_PROMPT)
+    if len(unseen_primary) >= MIN_ARTICLES_PER_BLOCK:
+        return select_diverse_articles(unseen_primary, MAX_ARTICLES_PER_BLOCK)
 
     cutoff_fallback = now_utc - timedelta(hours=FALLBACK_WINDOW_HOURS)
     recent_fallback = [item for item in unique_items if item.published_at >= cutoff_fallback]
@@ -320,30 +357,33 @@ def fetch_news(seen_urls: set[str], force: bool = False) -> list[NewsItem]:
 
     if unseen_fallback:
         logger.warning(
-            "Solo %d noticias nuevas en las últimas %dh; ampliando ventana a %dh (%d noticias).",
+            "[%s] Solo %d noticias nuevas en las últimas %dh; ampliando ventana a %dh (%d noticias).",
+            category_label,
             len(unseen_primary),
             PRIMARY_WINDOW_HOURS,
             FALLBACK_WINDOW_HOURS,
             len(unseen_fallback),
         )
-        if len(unseen_fallback) >= MIN_ARTICLES_THRESHOLD or not force:
-            return select_diverse_articles(unseen_fallback, MAX_ARTICLES_FOR_PROMPT)
+        if len(unseen_fallback) >= MIN_ARTICLES_PER_BLOCK or not force:
+            return select_diverse_articles(unseen_fallback, MAX_ARTICLES_PER_BLOCK)
 
     if force and recent_primary:
         logger.warning(
-            "Modo --force activo con pocas URLs inéditas: reutilizando noticias recientes de las últimas %dh.",
+            "[%s] Modo --force activo con pocas URLs inéditas: reutilizando noticias de las últimas %dh.",
+            category_label,
             PRIMARY_WINDOW_HOURS,
         )
-        return select_diverse_articles(recent_primary, MAX_ARTICLES_FOR_PROMPT)
+        return select_diverse_articles(recent_primary, MAX_ARTICLES_PER_BLOCK)
 
     if force and recent_fallback:
         logger.warning(
-            "Modo --force activo: reutilizando noticias de las últimas %dh.",
+            "[%s] Modo --force activo: reutilizando noticias de las últimas %dh.",
+            category_label,
             FALLBACK_WINDOW_HOURS,
         )
-        return select_diverse_articles(recent_fallback, MAX_ARTICLES_FOR_PROMPT)
+        return select_diverse_articles(recent_fallback, MAX_ARTICLES_PER_BLOCK)
 
-    return select_diverse_articles(unseen_primary or unseen_fallback, MAX_ARTICLES_FOR_PROMPT)
+    return select_diverse_articles(unseen_primary or unseen_fallback, MAX_ARTICLES_PER_BLOCK)
 
 
 def load_metadata(metadata_path: Path) -> dict[str, Any]:
@@ -362,19 +402,9 @@ def load_metadata(metadata_path: Path) -> dict[str, Any]:
         return {"seen_urls": [], "episodes": []}
 
 
-def build_prompt(articles: list[NewsItem], today_str: str) -> str:
-    """Format fetched news items into the prompt for Gemini."""
-    lines = [
-        f"Fecha del episodio: {today_str} (hora Argentina).",
-        f"A continuación tenés {len(articles)} noticias técnicas candidatas recopiladas de feeds RSS.",
-        (
-            "Seleccioná entre 4 y 6 noticias de mayor señal técnica, evitá duplicados y desarrollá cada una en "
-            "6 a 8 turnos profundos (qué salió, cómo funciona técnicamente, limitaciones y debate entre Tomas y Elena) "
-            "hasta superar las 1.400 palabras totales y al menos 28 turnos (objetivo 32-42 turnos, 10-12 minutos)."
-        ),
-        "",
-        "NOTICIAS CANDIDATAS:",
-    ]
+def format_articles_block(articles: list[NewsItem]) -> str:
+    """Render candidate news items as numbered prompt lines."""
+    lines: list[str] = []
     for idx, item in enumerate(articles, start=1):
         pub_ar = item.published_at.astimezone(ARGENTINA_TZ).strftime("%Y-%m-%d %H:%M ART")
         lines.append(
@@ -385,25 +415,63 @@ def build_prompt(articles: list[NewsItem], today_str: str) -> str:
     return "\n".join(lines)
 
 
-def generate_script(
-    api_key: str,
-    model_name: str,
+def build_ai_block_prompt(articles: list[NewsItem], today_str: str) -> str:
+    """Build prompt for Block 1 (AI)."""
+    return "\n".join(
+        [
+            f"Fecha del episodio: {today_str} (hora Argentina).",
+            f"Este es el BLOQUE 1 (Inteligencia Artificial). Tenés {len(articles)} noticias candidatas.",
+            (
+                "Seleccioná entre 3 y 4 noticias de mayor señal técnica, evitá duplicados y generá "
+                "entre 20 y 28 turnos alternados (~1.400 palabras totales, mínimo 20 turnos y 1.350 palabras) "
+                "con análisis profundo de arquitectura, benchmarks, limitaciones reales e impacto de producto."
+            ),
+            "",
+            "NOTICIAS CANDIDATAS DE IA:",
+            format_articles_block(articles),
+        ]
+    )
+
+
+def build_sec_block_prompt(
     articles: list[NewsItem],
     today_str: str,
-    fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS,
-) -> tuple[PodcastScript, str]:
-    """Call Gemini Interactions API with structured Pydantic JSON output, fallback models, and retries."""
-    client = genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            timeout=90_000,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
+    ai_block: BlockScript,
+) -> str:
+    """Build prompt for Block 2 (Cybersecurity) with transition context from Block 1."""
+    last_speaker = ai_block.turns[-1].speaker
+    next_speaker = "Elena" if last_speaker == "Tomas" else "Tomas"
+    return "\n".join(
+        [
+            f"Fecha del episodio: {today_str} (hora Argentina).",
+            "CONTEXTO DEL BLOQUE 1 (IA) YA GRABADO:",
+            f"- Título del bloque IA: {ai_block.block_title}",
+            f"- Resumen del bloque IA: {ai_block.block_summary}",
+            f"- Último hablante del bloque IA: {last_speaker} (arrancá preferentemente con {next_speaker} haciendo una transición natural hacia Ciberseguridad).",
+            "",
+            f"Este es el BLOQUE 2 (Ciberseguridad). Tenés {len(articles)} noticias candidatas.",
+            (
+                "Seleccioná entre 3 y 4 noticias técnicas, evitá duplicados y generá entre 20 y 28 turnos alternados "
+                "(~1.400 palabras totales, mínimo 20 turnos y 1.350 palabras) con foco técnico en CVEs, "
+                "vectores de ataque, mitigación y cruce con IA. Cerrá el episodio completo al final."
+            ),
+            "",
+            "NOTICIAS CANDIDATAS DE CIBERSEGURIDAD:",
+            format_articles_block(articles),
+        ]
     )
-    base_prompt = build_prompt(articles, today_str)
-    schema = PodcastScript.model_json_schema()
 
-    candidate_models = list(dict.fromkeys([model_name, *fallback_models]))
+
+def generate_block_script(
+    client: genai.Client,
+    candidate_models: list[str],
+    schema_cls: type[TBlock],
+    system_prompt: str,
+    base_prompt: str,
+    block_label: str,
+) -> tuple[TBlock, str]:
+    """Call Gemini Interactions API for one podcast block with fallback models and length validation."""
+    schema = schema_cls.model_json_schema()
     last_exc: Exception | None = None
 
     for candidate in candidate_models:
@@ -413,14 +481,15 @@ def generate_script(
         while attempt <= max_attempts:
             try:
                 logger.info(
-                    "Generando guion con %s (intento %d/%d)...",
+                    "[%s] Generando guion con %s (intento %d/%d)...",
+                    block_label,
                     candidate,
                     attempt,
                     max_attempts,
                 )
                 interaction = client.interactions.create(
                     model=candidate,
-                    system_instruction=SYSTEM_PROMPT,
+                    system_instruction=system_prompt,
                     input=base_prompt + feedback_suffix,
                     response_format={
                         "type": "text",
@@ -437,9 +506,9 @@ def generate_script(
                 if not raw_json:
                     raise ValueError("Gemini devolvió una respuesta vacía.")
 
-                script = PodcastScript.model_validate_json(raw_json)
+                parsed = schema_cls.model_validate_json(raw_json)
                 cleaned_turns: list[DialogueTurn] = []
-                for turn in script.turns:
+                for turn in parsed.turns:
                     clean_text = sanitize_tts_text(turn.text)
                     if clean_text:
                         cleaned_turns.append(
@@ -447,33 +516,35 @@ def generate_script(
                         )
 
                 total_words = sum(len(turn.text.split()) for turn in cleaned_turns)
-                if len(cleaned_turns) < MIN_TURNS or total_words < MIN_WORDS:
+                if len(cleaned_turns) < BLOCK_MIN_TURNS or total_words < BLOCK_MIN_WORDS:
                     feedback_suffix = (
                         f"\n\nCORRECCIÓN OBLIGATORIA: tu respuesta anterior tuvo solo {len(cleaned_turns)} turnos "
-                        f"y {total_words} palabras. Expandí cada una de las 4 a 6 noticias con 6 a 8 turnos "
-                        "detallados (arquitectura, benchmarks, limitaciones reales e impacto de producto) para "
-                        "superar obligatoriamente los 30 turnos y las 1.450 palabras totales."
+                        f"y {total_words} palabras. Expandí cada una de las 3 a 4 noticias con más detalle técnico, "
+                        "repreguntas y debate entre Tomas y Elena para superar obligatoriamente los 22 turnos y las "
+                        "1.400 palabras en este bloque."
                     )
                     raise ValueError(
-                        f"Guion demasiado corto ({len(cleaned_turns)} turnos, {total_words} palabras; "
-                        f"mínimo {MIN_TURNS} turnos y {MIN_WORDS} palabras)."
+                        f"Bloque {block_label} demasiado corto ({len(cleaned_turns)} turnos, {total_words} palabras; "
+                        f"mínimo {BLOCK_MIN_TURNS} turnos y {BLOCK_MIN_WORDS} palabras)."
                     )
 
-                return (
-                    PodcastScript(
-                        episode_title=sanitize_tts_text(script.episode_title),
-                        summary=sanitize_tts_text(script.summary),
-                        turns=cleaned_turns,
-                    ),
-                    candidate,
-                )
+                update_data: dict[str, Any] = {
+                    "block_title": sanitize_tts_text(parsed.block_title),
+                    "block_summary": sanitize_tts_text(parsed.block_summary),
+                    "turns": cleaned_turns,
+                }
+                if isinstance(parsed, SecBlockScript):
+                    update_data["episode_title"] = sanitize_tts_text(parsed.episode_title)
+
+                return parsed.model_copy(update=update_data), candidate
             except Exception as exc:
                 last_exc = exc
                 is_length_issue = isinstance(exc, ValueError) and (
                     "demasiado corto" in str(exc) or "turns" in str(exc)
                 )
                 logger.warning(
-                    "Fallo con modelo %s (intento %d/%d): %s",
+                    "[%s] Fallo con modelo %s (intento %d/%d): %s",
+                    block_label,
                     candidate,
                     attempt,
                     max_attempts,
@@ -486,8 +557,57 @@ def generate_script(
             attempt += 1
 
     raise RuntimeError(
-        f"No se pudo generar el guion con ninguno de los modelos ({', '.join(candidate_models)}): {last_exc}"
+        f"No se pudo generar el bloque {block_label} con ninguno de los modelos "
+        f"({', '.join(candidate_models)}): {last_exc}"
     )
+
+
+def generate_episode_script(
+    api_key: str,
+    model_name: str,
+    ai_articles: list[NewsItem],
+    sec_articles: list[NewsItem],
+    today_str: str,
+    fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS,
+) -> tuple[PodcastScript, list[list[DialogueTurn]], list[str]]:
+    """Generate the 2-block episode script via two separate LLM calls."""
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=90_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+    candidate_models = list(dict.fromkeys([model_name, *fallback_models]))
+
+    ai_block, ai_model = generate_block_script(
+        client=client,
+        candidate_models=candidate_models,
+        schema_cls=BlockScript,
+        system_prompt=AI_BLOCK_SYSTEM_PROMPT,
+        base_prompt=build_ai_block_prompt(ai_articles, today_str),
+        block_label="IA",
+    )
+
+    sec_block, sec_model = generate_block_script(
+        client=client,
+        candidate_models=candidate_models,
+        schema_cls=SecBlockScript,
+        system_prompt=SEC_BLOCK_SYSTEM_PROMPT,
+        base_prompt=build_sec_block_prompt(sec_articles, today_str, ai_block),
+        block_label="Ciberseguridad",
+    )
+
+    combined_summary = (
+        f"IA: {ai_block.block_summary} | Ciberseguridad: {sec_block.block_summary}"
+    )
+    combined_turns = [*ai_block.turns, *sec_block.turns]
+    script = PodcastScript(
+        episode_title=sec_block.episode_title,
+        summary=combined_summary,
+        turns=combined_turns,
+    )
+    return script, [ai_block.turns, sec_block.turns], [ai_model, sec_model]
 
 
 async def synthesize_turn_with_retry(
@@ -549,42 +669,56 @@ def run_subprocess(cmd: list[str]) -> str:
     return result.stdout.strip()
 
 
-def build_episode_audio(turns: list[DialogueTurn], output_mp3: Path) -> float:
-    """Synthesize turns, interleave 220ms silence, normalize with ffmpeg, and return duration."""
+def create_silence_clip(output_path: Path, duration_seconds: float) -> None:
+    """Create a silent mono 24kHz MP3 clip of the requested duration."""
+    run_subprocess(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=24000:cl=mono",
+            "-t",
+            f"{duration_seconds:.2f}",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "64k",
+            str(output_path),
+        ]
+    )
+
+
+def build_episode_audio(blocks: list[list[DialogueTurn]], output_mp3: Path) -> float:
+    """Synthesize turns, interleave 220ms turn pauses and 800ms block pauses, normalize, and return duration."""
     output_mp3.parent.mkdir(parents=True, exist_ok=True)
+    flat_turns = [turn for block in blocks for turn in block]
     with tempfile.TemporaryDirectory(prefix="ia_podcast_") as tmp:
         work_dir = Path(tmp)
-        turn_files = asyncio.run(synthesize_all_turns(turns, work_dir))
+        turn_files = asyncio.run(synthesize_all_turns(flat_turns, work_dir))
 
-        silence_path = work_dir / "silence.mp3"
-        run_subprocess(
-            [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "anullsrc=r=24000:cl=mono",
-                "-t",
-                "0.22",
-                "-ar",
-                "24000",
-                "-ac",
-                "1",
-                "-c:a",
-                "libmp3lame",
-                "-b:a",
-                "64k",
-                str(silence_path),
-            ]
-        )
+        silence_turn = work_dir / "silence_220ms.mp3"
+        silence_block = work_dir / "silence_800ms.mp3"
+        create_silence_clip(silence_turn, 0.22)
+        create_silence_clip(silence_block, 0.80)
 
         concat_list = work_dir / "concat_list.txt"
         lines: list[str] = []
-        for idx, turn_file in enumerate(turn_files):
-            lines.append(f"file '{turn_file.as_posix()}'")
-            if idx < len(turn_files) - 1:
-                lines.append(f"file '{silence_path.as_posix()}'")
+        cursor = 0
+        non_empty_blocks = [b for b in blocks if b]
+        for block_idx, block in enumerate(non_empty_blocks):
+            for turn_idx in range(len(block)):
+                lines.append(f"file '{turn_files[cursor].as_posix()}'")
+                cursor += 1
+                if turn_idx < len(block) - 1:
+                    lines.append(f"file '{silence_turn.as_posix()}'")
+            if block_idx < len(non_empty_blocks) - 1:
+                lines.append(f"file '{silence_block.as_posix()}'")
         concat_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
         run_subprocess(
@@ -772,20 +906,37 @@ def enforce_retention(
 
 
 def print_dry_run_output(
-    script: PodcastScript, articles_count: int, used_model: str
+    script: PodcastScript,
+    blocks: list[list[DialogueTurn]],
+    ai_count: int,
+    sec_count: int,
+    used_models: list[str],
 ) -> None:
-    """Print the dry-run summary and dialogue script to stdout."""
+    """Print the 2-block dry-run summary and dialogue script to stdout."""
     total_words = sum(len(turn.text.split()) for turn in script.turns)
+    ai_words = sum(len(turn.text.split()) for turn in blocks[0])
+    sec_words = sum(len(turn.text.split()) for turn in blocks[1])
     print("=" * 72)
     print(
-        f"DRY RUN COMPLETADO | Noticias candidatas: {articles_count} | Modelo usado: {used_model}"
+        f"DRY RUN COMPLETADO | IA: {ai_count} candidatas ({used_models[0]}) | "
+        f"Ciberseguridad: {sec_count} candidatas ({used_models[1]})"
     )
     print(f"Título: {script.episode_title}")
     print(f"Resumen: {script.summary}")
-    print(f"Turnos: {len(script.turns)} | Palabras totales: {total_words}")
+    print(
+        f"Turnos totales: {len(script.turns)} (IA: {len(blocks[0])}, Sec: {len(blocks[1])}) | "
+        f"Palabras totales: {total_words} (IA: {ai_words}, Sec: {sec_words})"
+    )
     print("=" * 72)
-    for idx, turn in enumerate(script.turns, start=1):
-        print(f"[{idx:02d}] {turn.speaker}: {turn.text}")
+    labels = ["BLOQUE 1: INTELIGENCIA ARTIFICIAL", "BLOQUE 2: CIBERSEGURIDAD"]
+    turn_num = 1
+    for block_idx, block_turns in enumerate(blocks):
+        print(f"--- {labels[block_idx]} ---")
+        for turn in block_turns:
+            print(f"[{turn_num:02d}] {turn.speaker}: {turn.text}")
+            turn_num += 1
+        if block_idx == 0:
+            print("[PAUSA ENTRE BLOQUES: 800ms]")
     print("=" * 72)
 
 
@@ -857,25 +1008,41 @@ def main() -> int:
             )
             return 0
 
-    articles = fetch_news(seen_urls_set, force=force)
-    if not articles:
-        logger.warning("No se encontraron noticias nuevas para generar el episodio.")
+    ai_articles = fetch_news(AI_FEEDS, "IA", seen_urls_set, force=force)
+    sec_articles = fetch_news(SEC_FEEDS, "Ciberseguridad", seen_urls_set, force=force)
+    if not ai_articles or not sec_articles:
+        logger.warning(
+            "Noticias insuficientes para ambos bloques (IA=%d, Ciberseguridad=%d).",
+            len(ai_articles),
+            len(sec_articles),
+        )
         return 0
 
-    logger.info("Noticias seleccionadas para prompt: %d", len(articles))
-    script, used_model = generate_script(
-        api_key, model_name, articles, today_str, fallback_models=fallback_models
+    logger.info(
+        "Noticias seleccionadas -> IA: %d | Ciberseguridad: %d",
+        len(ai_articles),
+        len(sec_articles),
+    )
+    script, blocks, used_models = generate_episode_script(
+        api_key=api_key,
+        model_name=model_name,
+        ai_articles=ai_articles,
+        sec_articles=sec_articles,
+        today_str=today_str,
+        fallback_models=fallback_models,
     )
 
     if args.dry_run:
-        print_dry_run_output(script, len(articles), used_model)
+        print_dry_run_output(
+            script, blocks, len(ai_articles), len(sec_articles), used_models
+        )
         return 0
 
     episodes_dir.mkdir(parents=True, exist_ok=True)
     filename = f"ia-diaria-{today_str}.mp3"
     output_mp3 = episodes_dir / filename
 
-    duration_seconds = build_episode_audio(script.turns, output_mp3)
+    duration_seconds = build_episode_audio(blocks, output_mp3)
     file_bytes = output_mp3.stat().st_size
     duration_str = format_itunes_duration(duration_seconds)
 
@@ -903,7 +1070,7 @@ def main() -> int:
         }
     )
 
-    seen_urls_list.extend(item.normalized_url for item in articles)
+    seen_urls_list.extend(item.normalized_url for item in (*ai_articles, *sec_articles))
     episodes, seen_urls_list = enforce_retention(episodes, seen_urls_list, episodes_dir)
 
     metadata_to_save = {
