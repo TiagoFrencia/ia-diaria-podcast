@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import email.utils
 import html
 import json
@@ -65,11 +66,28 @@ PODCAST_DESCRIPTION = (
 )
 PODCAST_LANGUAGE = "es"
 
-VOICE_MAP: dict[str, str] = {
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+GEMINI_VOICE_MAP: dict[str, str] = {
+    "Tomas": "Fenrir",
+    "Elena": "Kore",
+}
+TTS_STYLE_INSTRUCTION = (
+    "Leé este diálogo de podcast técnico en español rioplatense/neutro natural, "
+    "conversacional, ágil y cálido, con entonación humana y sin sonar robótico"
+)
+TTS_SPEAKER_STYLES: dict[str, str] = {
+    "Tomas": f"{TTS_STYLE_INSTRUCTION}; tono masculino analítico, cercano y natural",
+    "Elena": f"{TTS_STYLE_INSTRUCTION}; tono femenino cálido, claro y dinámico",
+}
+EDGE_VOICE_MAP: dict[str, str] = {
     "Tomas": "es-AR-TomasNeural",
     "Elena": "es-AR-ElenaNeural",
 }
-VOICE_RATE = "+6%"
+EDGE_VOICE_RATE = "+0%"
+TTS_CHUNK_MAX_TURNS = 8
+TTS_CHUNK_MAX_WORDS = 450
+TTS_CHUNK_DELAY_SECONDS = 3.0
+TTS_MAX_RETRIES = 4
 
 AI_FEEDS: list[tuple[str, str]] = [
     (
@@ -635,46 +653,36 @@ def generate_episode_script(
     return script, [ai_block.turns, sec_block.turns], [ai_model, sec_model]
 
 
-async def synthesize_turn_with_retry(
-    text: str,
-    voice: str,
-    output_path: Path,
-    turn_index: int,
-) -> None:
-    """Synthesize a single turn with edge-tts using 3 retries and exponential backoff."""
-    last_exc: Exception | None = None
-    for attempt in range(1, 4):
-        try:
-            communicate = edge_tts.Communicate(text=text, voice=voice, rate=VOICE_RATE)
-            await communicate.save(str(output_path))
-            if not output_path.exists() or output_path.stat().st_size == 0:
-                raise RuntimeError("El archivo de audio generado está vacío.")
-            return
-        except Exception as exc:
-            last_exc = exc
-            logger.warning(
-                "Error TTS en turno %d (%s), intento %d/3: %s",
-                turn_index,
-                voice,
-                attempt,
-                exc,
-            )
-            if attempt < 3:
-                await asyncio.sleep(2 ** attempt)
+def chunk_turns(
+    turns: list[DialogueTurn],
+    max_turns: int = TTS_CHUNK_MAX_TURNS,
+    max_words: int = TTS_CHUNK_MAX_WORDS,
+) -> list[list[DialogueTurn]]:
+    """Group turns into multi-speaker chunks of 6-8 turns (~450 words max per chunk)."""
+    chunks: list[list[DialogueTurn]] = []
+    current_chunk: list[DialogueTurn] = []
+    current_words = 0
 
-    raise RuntimeError(f"Error TTS definitivo en turno {turn_index}: {last_exc}")
+    for turn in turns:
+        turn_words = len(turn.text.split())
+        would_exceed_turns = len(current_chunk) >= max_turns
+        would_exceed_words = current_chunk and (current_words + turn_words > max_words)
+        if would_exceed_turns or would_exceed_words:
+            chunks.append(current_chunk)
+            current_chunk = []
+            current_words = 0
+        current_chunk.append(turn)
+        current_words += turn_words
 
+    if current_chunk:
+        if len(current_chunk) <= 2 and chunks:
+            prev_words = sum(len(t.text.split()) for t in chunks[-1])
+            if len(chunks[-1]) + len(current_chunk) <= 9 and prev_words + current_words <= 550:
+                chunks[-1].extend(current_chunk)
+                return chunks
+        chunks.append(current_chunk)
 
-async def synthesize_all_turns(turns: list[DialogueTurn], work_dir: Path) -> list[Path]:
-    """Synthesize all dialogue turns sequentially to avoid rate limits."""
-    turn_files: list[Path] = []
-    for idx, turn in enumerate(turns, start=1):
-        voice = VOICE_MAP[turn.speaker]
-        turn_path = work_dir / f"turn_{idx:03d}.mp3"
-        logger.info("Sintetizando turno %d/%d (%s)...", idx, len(turns), turn.speaker)
-        await synthesize_turn_with_retry(turn.text, voice, turn_path, idx)
-        turn_files.append(turn_path)
-    return turn_files
+    return chunks
 
 
 def run_subprocess(cmd: list[str]) -> str:
@@ -694,8 +702,8 @@ def run_subprocess(cmd: list[str]) -> str:
     return result.stdout.strip()
 
 
-def create_silence_clip(output_path: Path, duration_seconds: float) -> None:
-    """Create a silent mono 24kHz MP3 clip of the requested duration."""
+def create_silence_wav(output_path: Path, duration_seconds: float) -> None:
+    """Create a silent mono 24kHz PCM WAV clip of the requested duration."""
     run_subprocess(
         [
             "ffmpeg",
@@ -711,38 +719,347 @@ def create_silence_clip(output_path: Path, duration_seconds: float) -> None:
             "-ac",
             "1",
             "-c:a",
-            "libmp3lame",
-            "-b:a",
-            "64k",
+            "pcm_s16le",
             str(output_path),
         ]
     )
 
 
-def build_episode_audio(blocks: list[list[DialogueTurn]], output_mp3: Path) -> float:
-    """Synthesize turns, interleave 220ms turn pauses and 800ms block pauses, normalize, and return duration."""
+def synthesize_chunk_gemini_tts(
+    tts_client: genai.Client,
+    tts_model: str,
+    chunk: list[DialogueTurn],
+    chunk_wav: Path,
+    work_dir: Path,
+    chunk_label: str,
+) -> None:
+    """Synthesize a multi-speaker dialogue chunk using Gemini 3.8 Flash TTS (v1beta)."""
+    content = [
+        {
+            "type": "text",
+            "text": turn.text,
+            "annotations": [
+                {
+                    "type": "speech_metadata",
+                    "speaker": turn.speaker,
+                    "style": TTS_SPEAKER_STYLES[turn.speaker],
+                }
+            ],
+        }
+        for turn in chunk
+    ]
+    speech_speakers = [
+        {"speaker": speaker, "voice": voice}
+        for speaker, voice in GEMINI_VOICE_MAP.items()
+    ]
+    retry_delays = (5, 15, 30)
+    last_exc: Exception | None = None
+
+    for attempt in range(1, TTS_MAX_RETRIES + 1):
+        try:
+            logger.info(
+                "[TTS] %s (%d turnos, %d palabras) -> %s (intento %d/%d)...",
+                chunk_label,
+                len(chunk),
+                sum(len(t.text.split()) for t in chunk),
+                tts_model,
+                attempt,
+                TTS_MAX_RETRIES,
+            )
+            interaction = tts_client.interactions.create(
+                model=tts_model,
+                input=[{"type": "user_input", "content": content}],
+                response_format={
+                    "type": "audio",
+                    "mime_type": "audio/l16",
+                    "sample_rate": 24000,
+                },
+                generation_config={
+                    "speech_config": {
+                        "speakers": speech_speakers,
+                    }
+                },
+                store=False,
+            )
+            output_audio = getattr(interaction, "output_audio", None)
+            audio_b64 = getattr(output_audio, "data", None) if output_audio else None
+            if not audio_b64:
+                raise ValueError("Gemini TTS devolvió output_audio vacío.")
+
+            raw_bytes = base64.b64decode(audio_b64)
+            if not raw_bytes:
+                raise ValueError("Gemini TTS devolvió 0 bytes de audio.")
+
+            if raw_bytes[:4] == b"RIFF":
+                raw_path = work_dir / f"{chunk_wav.stem}_raw.wav"
+                raw_path.write_bytes(raw_bytes)
+                run_subprocess(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        str(raw_path),
+                        "-ar",
+                        "24000",
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(chunk_wav),
+                    ]
+                )
+            else:
+                pcm_path = work_dir / f"{chunk_wav.stem}.pcm"
+                pcm_path.write_bytes(raw_bytes)
+                run_subprocess(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-f",
+                        "s16le",
+                        "-ar",
+                        "24000",
+                        "-ac",
+                        "1",
+                        "-i",
+                        str(pcm_path),
+                        "-ar",
+                        "24000",
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        str(chunk_wav),
+                    ]
+                )
+
+            if not chunk_wav.exists() or chunk_wav.stat().st_size <= 44:
+                raise RuntimeError("El archivo WAV convertido resultó vacío.")
+            return
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                "[TTS] %s fallo en %s (intento %d/%d): %s",
+                chunk_label,
+                tts_model,
+                attempt,
+                TTS_MAX_RETRIES,
+                exc,
+            )
+            if attempt < TTS_MAX_RETRIES:
+                delay = retry_delays[min(attempt - 1, len(retry_delays) - 1)]
+                time.sleep(delay)
+
+    raise RuntimeError(
+        f"Gemini TTS falló definitivamente en {chunk_label} tras {TTS_MAX_RETRIES} intentos: {last_exc}"
+    )
+
+
+async def synthesize_edge_turn_with_retry(
+    text: str,
+    voice: str,
+    output_path: Path,
+    turn_label: str,
+) -> None:
+    """Synthesize a single turn with edge-tts (+0%) using 3 retries and exponential backoff."""
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            communicate = edge_tts.Communicate(
+                text=text, voice=voice, rate=EDGE_VOICE_RATE
+            )
+            await communicate.save(str(output_path))
+            if not output_path.exists() or output_path.stat().st_size == 0:
+                raise RuntimeError("El archivo de audio de edge-tts está vacío.")
+            return
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                "[TTS-Fallback] %s (%s), intento %d/3: %s",
+                turn_label,
+                voice,
+                attempt,
+                exc,
+            )
+            if attempt < 3:
+                await asyncio.sleep(2 ** attempt)
+
+    raise RuntimeError(f"Error edge-tts definitivo en {turn_label}: {last_exc}")
+
+
+async def _synthesize_chunk_edge_turns(
+    chunk: list[DialogueTurn],
+    chunk_dir: Path,
+    chunk_label: str,
+) -> list[Path]:
+    turn_mp3s: list[Path] = []
+    for idx, turn in enumerate(chunk, start=1):
+        voice = EDGE_VOICE_MAP[turn.speaker]
+        turn_path = chunk_dir / f"turn_{idx:02d}.mp3"
+        await synthesize_edge_turn_with_retry(
+            turn.text, voice, turn_path, f"{chunk_label}-T{idx}"
+        )
+        turn_mp3s.append(turn_path)
+    return turn_mp3s
+
+
+def synthesize_chunk_edge_fallback(
+    chunk: list[DialogueTurn],
+    chunk_wav: Path,
+    work_dir: Path,
+    chunk_label: str,
+) -> None:
+    """Fallback synthesizer for a single chunk using edge-tts at +0% rate."""
+    chunk_dir = work_dir / f"{chunk_wav.stem}_edge"
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+    turn_mp3s = asyncio.run(
+        _synthesize_chunk_edge_turns(chunk, chunk_dir, chunk_label)
+    )
+
+    silence_mp3 = chunk_dir / "silence_220ms.mp3"
+    run_subprocess(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=24000:cl=mono",
+            "-t",
+            "0.22",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "64k",
+            str(silence_mp3),
+        ]
+    )
+
+    edge_concat = chunk_dir / "edge_concat.txt"
+    lines: list[str] = []
+    for idx, mp3_path in enumerate(turn_mp3s):
+        lines.append(f"file '{mp3_path.as_posix()}'")
+        if idx < len(turn_mp3s) - 1:
+            lines.append(f"file '{silence_mp3.as_posix()}'")
+    edge_concat.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    run_subprocess(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(edge_concat),
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(chunk_wav),
+        ]
+    )
+
+
+def build_episode_audio(
+    blocks: list[list[DialogueTurn]],
+    output_mp3: Path,
+    api_key: str,
+    tts_model: str = GEMINI_TTS_MODEL,
+) -> float:
+    """Synthesize blocks in multi-speaker chunks via Gemini TTS (with edge-tts fallback), normalize, and return duration."""
     output_mp3.parent.mkdir(parents=True, exist_ok=True)
-    flat_turns = [turn for block in blocks for turn in block]
+    tts_client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            api_version="v1beta",
+            timeout=120_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+    non_empty_blocks = [b for b in blocks if b]
+    gemini_chunks_ok = 0
+    fallback_chunks_ok = 0
+
     with tempfile.TemporaryDirectory(prefix="ia_podcast_") as tmp:
         work_dir = Path(tmp)
-        turn_files = asyncio.run(synthesize_all_turns(flat_turns, work_dir))
+        block_chunk_wavs: list[list[Path]] = []
+        chunk_counter = 0
 
-        silence_turn = work_dir / "silence_220ms.mp3"
-        silence_block = work_dir / "silence_800ms.mp3"
-        create_silence_clip(silence_turn, 0.22)
-        create_silence_clip(silence_block, 0.80)
+        for block_idx, block_turns in enumerate(non_empty_blocks, start=1):
+            chunks = chunk_turns(block_turns)
+            logger.info(
+                "[TTS] Bloque %d dividido en %d chunks (%d turnos totales).",
+                block_idx,
+                len(chunks),
+                len(block_turns),
+            )
+            wavs_in_block: list[Path] = []
+            for local_idx, chunk in enumerate(chunks, start=1):
+                if chunk_counter > 0:
+                    time.sleep(TTS_CHUNK_DELAY_SECONDS)
+                chunk_counter += 1
+                chunk_label = f"B{block_idx}-C{local_idx}/{len(chunks)}"
+                chunk_wav = work_dir / f"chunk_b{block_idx}_{local_idx:02d}.wav"
+
+                try:
+                    synthesize_chunk_gemini_tts(
+                        tts_client=tts_client,
+                        tts_model=tts_model,
+                        chunk=chunk,
+                        chunk_wav=chunk_wav,
+                        work_dir=work_dir,
+                        chunk_label=chunk_label,
+                    )
+                    gemini_chunks_ok += 1
+                except Exception as exc:
+                    logger.warning(
+                        "[TTS] %s usando fallback edge-tts (+0%%) tras fallo de Gemini TTS: %s",
+                        chunk_label,
+                        exc,
+                    )
+                    synthesize_chunk_edge_fallback(
+                        chunk=chunk,
+                        chunk_wav=chunk_wav,
+                        work_dir=work_dir,
+                        chunk_label=chunk_label,
+                    )
+                    fallback_chunks_ok += 1
+
+                wavs_in_block.append(chunk_wav)
+            block_chunk_wavs.append(wavs_in_block)
+
+        total_chunks = gemini_chunks_ok + fallback_chunks_ok
+        logger.info(
+            "[TTS] Resumen síntesis: %d/%d chunks con %s, %d/%d chunks con fallback edge-tts.",
+            gemini_chunks_ok,
+            total_chunks,
+            tts_model,
+            fallback_chunks_ok,
+            total_chunks,
+        )
+
+        silence_chunk = work_dir / "silence_220ms.wav"
+        silence_block = work_dir / "silence_800ms.wav"
+        create_silence_wav(silence_chunk, 0.22)
+        create_silence_wav(silence_block, 0.80)
 
         concat_list = work_dir / "concat_list.txt"
         lines: list[str] = []
-        cursor = 0
-        non_empty_blocks = [b for b in blocks if b]
-        for block_idx, block in enumerate(non_empty_blocks):
-            for turn_idx in range(len(block)):
-                lines.append(f"file '{turn_files[cursor].as_posix()}'")
-                cursor += 1
-                if turn_idx < len(block) - 1:
-                    lines.append(f"file '{silence_turn.as_posix()}'")
-            if block_idx < len(non_empty_blocks) - 1:
+        for b_idx, wavs in enumerate(block_chunk_wavs):
+            for c_idx, wav_path in enumerate(wavs):
+                lines.append(f"file '{wav_path.as_posix()}'")
+                if c_idx < len(wavs) - 1:
+                    lines.append(f"file '{silence_chunk.as_posix()}'")
+            if b_idx < len(block_chunk_wavs) - 1:
                 lines.append(f"file '{silence_block.as_posix()}'")
         concat_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -992,6 +1309,7 @@ def main() -> int:
         logger.error("Falta la variable de entorno GEMINI_API_KEY.")
         return 1
 
+    tts_model = os.getenv("GEMINI_TTS_MODEL", GEMINI_TTS_MODEL).strip() or GEMINI_TTS_MODEL
     model_name = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
     raw_fallbacks = os.getenv("GEMINI_FALLBACK_MODELS", "").strip()
     fallback_models = (
@@ -1067,7 +1385,9 @@ def main() -> int:
     filename = f"ia-diaria-{today_str}.mp3"
     output_mp3 = episodes_dir / filename
 
-    duration_seconds = build_episode_audio(blocks, output_mp3)
+    duration_seconds = build_episode_audio(
+        blocks, output_mp3, api_key=api_key, tts_model=tts_model
+    )
     file_bytes = output_mp3.stat().st_size
     duration_str = format_itunes_duration(duration_seconds)
 
