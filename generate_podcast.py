@@ -140,8 +140,8 @@ class DialogueTurn(BaseModel):
 
 
 class BlockScript(BaseModel):
-    block_title: str = Field(..., min_length=5, max_length=120)
-    block_summary: str = Field(..., min_length=20, max_length=280)
+    block_title: str = Field(..., min_length=5, max_length=300)
+    block_summary: str = Field(..., min_length=20, max_length=1200)
     turns: list[DialogueTurn] = Field(
         ...,
         min_length=BLOCK_MIN_TURNS,
@@ -153,14 +153,14 @@ class SecBlockScript(BlockScript):
     episode_title: str = Field(
         ...,
         min_length=5,
-        max_length=140,
+        max_length=300,
         description="Título integrado del episodio completo cubriendo el bloque de IA y el de Ciberseguridad.",
     )
 
 
 class PodcastScript(BaseModel):
-    episode_title: str = Field(..., min_length=5, max_length=140)
-    summary: str = Field(..., min_length=20, max_length=700)
+    episode_title: str = Field(..., min_length=5, max_length=300)
+    summary: str = Field(..., min_length=20, max_length=2500)
     turns: list[DialogueTurn] = Field(..., min_length=BLOCK_MIN_TURNS * 2)
 
 
@@ -539,9 +539,7 @@ def generate_block_script(
                 return parsed.model_copy(update=update_data), candidate
             except Exception as exc:
                 last_exc = exc
-                is_length_issue = isinstance(exc, ValueError) and (
-                    "demasiado corto" in str(exc) or "turns" in str(exc)
-                )
+                is_validation_or_length = isinstance(exc, ValueError)
                 logger.warning(
                     "[%s] Fallo con modelo %s (intento %d/%d): %s",
                     block_label,
@@ -550,7 +548,7 @@ def generate_block_script(
                     max_attempts,
                     exc,
                 )
-                if not is_length_issue and attempt >= 2:
+                if not is_validation_or_length and attempt >= 2:
                     break
                 if attempt < max_attempts:
                     time.sleep(2)
@@ -574,7 +572,7 @@ def generate_episode_script(
     client = genai.Client(
         api_key=api_key,
         http_options=types.HttpOptions(
-            timeout=90_000,
+            timeout=45_000,
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
