@@ -2,7 +2,7 @@ name: Daily IA Podcast
 
 on:
   schedule:
-    - cron: "30 9 * * *"
+    - cron: "20 8 * * *"
   workflow_dispatch:
     inputs:
       force:
