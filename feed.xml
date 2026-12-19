@@ -1,0 +1,73 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" version="2.0">
+  <channel>
+    <title>IA y Ciberseguridad al Día</title>
+    <link>https://tiagofrencia.github.io/ia-diaria-podcast/</link>
+    <description>Podcast diario técnico de inteligencia artificial y ciberseguridad en español: arquitectura, benchmarks, CVEs, vectores de ataque, mitigación e impacto práctico.</description>
+    <language>es</language>
+    <lastBuildDate>Sat, 19 Dec 2026 14:22:03 +0000</lastBuildDate>
+    <atom:link href="https://tiagofrencia.github.io/ia-diaria-podcast/feed.xml" rel="self" type="application/rss+xml" />
+    <itunes:author>Tomás y Elena</itunes:author>
+    <itunes:explicit>false</itunes:explicit>
+    <itunes:summary>Podcast diario técnico de inteligencia artificial y ciberseguridad en español: arquitectura, benchmarks, CVEs, vectores de ataque, mitigación e impacto práctico.</itunes:summary>
+    <itunes:owner>
+      <itunes:name>Tomás y Elena</itunes:name>
+    </itunes:owner>
+    <itunes:category text="Technology" />
+    <item>
+      <title>IA, Kernel de Linux y Backdoors: La nueva realidad de la ciberseguridad</title>
+      <description>IA: Analizamos la actualidad técnica de la inteligencia artificial, cubriendo el lanzamiento de Gemini Helium por parte de Google, las nuevas salvaguardas de investigación de Anthropic, el control de voz Skydive en Windows y el debate sobre la fiabilidad de los benchmarks actuales. | Ciberseguridad: Análisis profundo de la vulnerabilidad en el kernel de Linux, el ataque de canal lateral en 1Password, la campaña de malware SUOMIRAT basada en Rust y la explotación activa de las fallas en Acronis para cPanel.</description>
+      <guid isPermaLink="false">ia-diaria-2026-12-19</guid>
+      <pubDate>Sat, 19 Dec 2026 14:14:50 +0000</pubDate>
+      <enclosure url="https://tiagofrencia.github.io/ia-diaria-podcast/episodes/ia-diaria-2026-12-19.mp3" length="8855084" type="audio/mpeg" />
+      <itunes:author>Tomás y Elena</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>18:27</itunes:duration>
+      <itunes:summary>IA: Analizamos la actualidad técnica de la inteligencia artificial, cubriendo el lanzamiento de Gemini Helium por parte de Google, las nuevas salvaguardas de investigación de Anthropic, el control de voz Skydive en Windows y el debate sobre la fiabilidad de los benchmarks actuales. | Ciberseguridad: Análisis profundo de la vulnerabilidad en el kernel de Linux, el ataque de canal lateral en 1Password, la campaña de malware SUOMIRAT basada en Rust y la explotación activa de las fallas en Acronis para cPanel.</itunes:summary>
+    </item>
+    <item>
+      <title>IA y Ciberseguridad al Dia: De la Vulnerabilidad de Proxies al Riesgo de la Ingeniería Social</title>
+      <description>IA: Análisis técnico profundo sobre la descentralización de modelos, la crisis energética de la infraestructura, el uso de agentes para descubrimiento científico y los riesgos de privacidad en modelos multimodales. | Ciberseguridad: Análisis de vulnerabilidades críticas en infraestructuras de IA, ataques a la cadena de suministro, explotación de dispositivos de red y la creciente sofisticación del phishing dirigido.</description>
+      <guid isPermaLink="false">ia-diaria-2026-12-18</guid>
+      <pubDate>Fri, 18 Dec 2026 15:03:16 +0000</pubDate>
+      <enclosure url="https://tiagofrencia.github.io/ia-diaria-podcast/episodes/ia-diaria-2026-12-18.mp3" length="10036076" type="audio/mpeg" />
+      <itunes:author>Tomás y Elena</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>20:54</itunes:duration>
+      <itunes:summary>IA: Análisis técnico profundo sobre la descentralización de modelos, la crisis energética de la infraestructura, el uso de agentes para descubrimiento científico y los riesgos de privacidad en modelos multimodales. | Ciberseguridad: Análisis de vulnerabilidades críticas en infraestructuras de IA, ataques a la cadena de suministro, explotación de dispositivos de red y la creciente sofisticación del phishing dirigido.</itunes:summary>
+    </item>
+    <item>
+      <title>IA y Ciberseguridad: De la Automatización de Agentes a la Resiliencia de Infraestructuras Críticas</title>
+      <description>IA: Análisis técnico sobre la evolución de los agentes autónomos, la problemática de la responsabilidad financiera en sistemas de IA, la desmitificación de los modelos abiertos y el impacto de los nuevos controles de privacidad en software creativo. | Ciberseguridad: Análisis técnico de vulnerabilidades críticas en PHP y SAP NetWeaver, la explotación de agentes de IA en la cadena de suministro y la amenaza persistente del malware NemesIIS en servidores IIS.</description>
+      <guid isPermaLink="false">ia-diaria-2026-12-17</guid>
+      <pubDate>Thu, 17 Dec 2026 15:07:39 +0000</pubDate>
+      <enclosure url="https://tiagofrencia.github.io/ia-diaria-podcast/episodes/ia-diaria-2026-12-17.mp3" length="8856620" type="audio/mpeg" />
+      <itunes:author>Tomás y Elena</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>18:27</itunes:duration>
+      <itunes:summary>IA: Análisis técnico sobre la evolución de los agentes autónomos, la problemática de la responsabilidad financiera en sistemas de IA, la desmitificación de los modelos abiertos y el impacto de los nuevos controles de privacidad en software creativo. | Ciberseguridad: Análisis técnico de vulnerabilidades críticas en PHP y SAP NetWeaver, la explotación de agentes de IA en la cadena de suministro y la amenaza persistente del malware NemesIIS en servidores IIS.</itunes:summary>
+    </item>
+    <item>
+      <title>Inteligencia Artificial y Ciberseguridad: Automatización, Brechas y el Futuro de la Defensa</title>
+      <description>IA: Análisis profundo sobre la evolución de agentes autónomos, la problemática de la transparencia en modelos avanzados, la sostenibilidad económica de las infraestructuras de datos y los avances en ciberseguridad mediante programación dinámica. | Ciberseguridad: Análisis de vectores de ataque automatizados, explotación de vulnerabilidades en infraestructuras críticas y la creciente amenaza de los agentes autónomos en entornos de desarrollo y servicios en la nube.</description>
+      <guid isPermaLink="false">ia-diaria-2026-12-16</guid>
+      <pubDate>Wed, 16 Dec 2026 04:30:17 +0000</pubDate>
+      <enclosure url="https://tiagofrencia.github.io/ia-diaria-podcast/episodes/ia-diaria-2026-12-16.mp3" length="10854380" type="audio/mpeg" />
+      <itunes:author>Tomás y Elena</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>22:37</itunes:duration>
+      <itunes:summary>IA: Análisis profundo sobre la evolución de agentes autónomos, la problemática de la transparencia en modelos avanzados, la sostenibilidad económica de las infraestructuras de datos y los avances en ciberseguridad mediante programación dinámica. | Ciberseguridad: Análisis de vectores de ataque automatizados, explotación de vulnerabilidades en infraestructuras críticas y la creciente amenaza de los agentes autónomos en entornos de desarrollo y servicios en la nube.</itunes:summary>
+    </item>
+    <item>
+      <title>Inteligencia Artificial y el Estado Actual de la Innovación: Desafíos Críticos en Ciberseguridad</title>
+      <description>IA: Análisis profundo sobre la escala de generación de datos sintéticos, la vulnerabilidad en protocolos de cifrado HDCP, la campaña maliciosa AI Hulud contra agentes autónomos y el avance histórico en demostraciones matemáticas mediante modelos de razonamiento avanzado. | Ciberseguridad: Análisis técnico de la vulnerabilidad NemesIIS en servidores IIS, la infiltración de extensiones maliciosas en Firefox, las brechas de datos en entornos corporativos y los desafíos de hardening en sistemas de comunicaciones Mitel.</description>
+      <guid isPermaLink="false">ia-diaria-2026-12-15</guid>
+      <pubDate>Tue, 15 Dec 2026 09:45:30 +0000</pubDate>
+      <enclosure url="https://tiagofrencia.github.io/ia-diaria-podcast/episodes/ia-diaria-2026-12-15.mp3" length="9045164" type="audio/mpeg" />
+      <itunes:author>Tomás y Elena</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:duration>18:51</itunes:duration>
+      <itunes:summary>IA: Análisis profundo sobre la escala de generación de datos sintéticos, la vulnerabilidad en protocolos de cifrado HDCP, la campaña maliciosa AI Hulud contra agentes autónomos y el avance histórico en demostraciones matemáticas mediante modelos de razonamiento avanzado. | Ciberseguridad: Análisis técnico de la vulnerabilidad NemesIIS en servidores IIS, la infiltración de extensiones maliciosas en Firefox, las brechas de datos en entornos corporativos y los desafíos de hardening en sistemas de comunicaciones Mitel.</itunes:summary>
+    </item>
+  </channel>
+</rss>
